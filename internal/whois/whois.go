@@ -110,6 +110,11 @@ func (c whoisClient) ExpireTime(ctx context.Context, domain string, host string)
 	if err != nil {
 		return time.Now(), err
 	}
+	return parseExpiry(body)
+}
+
+// parseExpiry extracts the expiration date from a raw whois response body.
+func parseExpiry(body string) (time.Time, error) {
 	result := expiryRE.FindStringSubmatch(body)
 	if len(result) < 2 {
 		return time.Now(), fmt.Errorf("could not parse whois response: %q", body)
@@ -117,7 +122,7 @@ func (c whoisClient) ExpireTime(ctx context.Context, domain string, host string)
 	dateStr := strings.TrimSpace(result[2])
 	for _, format := range formats {
 		if date, err := time.Parse(format, dateStr); err == nil {
-			log.Debug().Msgf("domain %q will expire at %q", domain, date.String())
+			log.Debug().Msgf("domain will expire at %q", date.String())
 			return date, nil
 		}
 	}
