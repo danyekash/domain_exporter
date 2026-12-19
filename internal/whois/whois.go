@@ -89,6 +89,12 @@ var (
 		`Registered:\t\t`,
 	}, "|") + `)\]?:?\s?(.*)`)
 	registrarRE = regexp.MustCompile(`(?i)Registrar WHOIS Server: (.*)`)
+
+	// knownWhoisServers fills gaps in zonedb's data, where some TLDs
+	// (e.g. .io) have no whois server configured.
+	knownWhoisServers = map[string]string{
+		"io": "whois.nic.io",
+	}
 )
 
 type whoisClient struct{}
@@ -126,9 +132,16 @@ func (c whoisClient) request(ctx context.Context, domain, host string) (string, 
 		return "", fmt.Errorf("failed to normalize domain name: %w", err)
 	}
 
+	reqHost := host
+	if reqHost == "" {
+		if i := strings.LastIndexByte(normalizedDomain, '.'); i >= 0 {
+			reqHost = knownWhoisServers[normalizedDomain[i+1:]]
+		}
+	}
+
 	req := &whois.Request{
 		Query: normalizedDomain,
-		Host:  host,
+		Host:  reqHost,
 	}
 	if err := req.Prepare(); err != nil {
 		return "", fmt.Errorf("failed to prepare: %w", err)
