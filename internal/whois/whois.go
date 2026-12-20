@@ -89,6 +89,12 @@ var (
 		`Registered:\t\t`,
 	}, "|") + `)\]?:?\s?(.*)`)
 	registrarRE = regexp.MustCompile(`(?i)Registrar WHOIS Server: (.*)`)
+
+	// knownWhoisServers fills gaps in zonedb's data, where some TLDs
+	// (e.g. .io) have no whois server configured.
+	knownWhoisServers = map[string]string{
+		"io": "whois.nic.io",
+	}
 )
 
 type whoisClient struct{}
@@ -104,6 +110,11 @@ func (c whoisClient) ExpireTime(ctx context.Context, domain string, host string)
 	if err != nil {
 		return time.Now(), err
 	}
+	return parseExpiry(body)
+}
+
+// parseExpiry extracts the expiration date from a raw whois response body.
+func parseExpiry(body string) (time.Time, error) {
 	result := expiryRE.FindStringSubmatch(body)
 	if len(result) < 2 {
 		return time.Now(), fmt.Errorf("could not parse whois response: %q", body)
@@ -111,7 +122,7 @@ func (c whoisClient) ExpireTime(ctx context.Context, domain string, host string)
 	dateStr := strings.TrimSpace(result[2])
 	for _, format := range formats {
 		if date, err := time.Parse(format, dateStr); err == nil {
-			log.Debug().Msgf("domain %q will expire at %q", domain, date.String())
+			log.Debug().Msgf("domain will expire at %q", date.String())
 			return date, nil
 		}
 	}
@@ -126,9 +137,16 @@ func (c whoisClient) request(ctx context.Context, domain, host string) (string, 
 		return "", fmt.Errorf("failed to normalize domain name: %w", err)
 	}
 
+	reqHost := host
+	if reqHost == "" {
+		if i := strings.LastIndexByte(normalizedDomain, '.'); i >= 0 {
+			reqHost = knownWhoisServers[normalizedDomain[i+1:]]
+		}
+	}
+
 	req := &whois.Request{
 		Query: normalizedDomain,
-		Host:  host,
+		Host:  reqHost,
 	}
 	if err := req.Prepare(); err != nil {
 		return "", fmt.Errorf("failed to prepare: %w", err)
